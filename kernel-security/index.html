@@ -337,6 +337,17 @@
           </thead>
           <tbody>
             <tr>
+              <td class="date">2027-01-02</td>
+              <td><code>net/unix</code></td>
+              <td><a href="#af-unix-gc-race">[net] af_unix: enqueue skb under unix_gc_lock in unix_add_edges()</a></td>
+              <td><span class="status"><span data-lang="ko">리뷰 대기</span><span data-lang="en">Under Review</span></span></td>
+              <td class="links">
+                <a href="https://patchwork.kernel.org/project/netdevbpf/patch/20270102074234.14481-1-kwl3434@gmail.com/" target="_blank" rel="noopener">Patchwork</a> /
+                <a href="https://lore.kernel.org/r/20270102074234.14481-1-kwl3434@gmail.com" target="_blank" rel="noopener">lore</a>
+              </td>
+              <td>—</td>
+            </tr>
+            <tr>
               <td class="date">2027-01-01</td>
               <td><code>bpf</code> / <code>tcp_bpf</code></td>
               <td><a href="#bpf-sockmap-cork">[bpf] bpf, sockmap: detach psock-&gt;cork before tcp_bpf_push()</a></td>
@@ -376,10 +387,53 @@
       <p class="table-note" data-lang="en">Status and CVE columns are updated only after official merge into upstream trees or assignment by the Linux kernel CNA.</p>
     </section>
 
+    <article class="entry" id="af-unix-gc-race">
+      <h3>
+        <span data-lang="ko">1. <code>af_unix</code>: <code>unix_add_edges()</code> 경합으로 인한 GC 상태 손상 및 <code>cyclic_sccs</code> <code>u64</code> 언더플로</span>
+        <span data-lang="en">1. <code>af_unix</code>: GC Graph State Corruption &amp; <code>cyclic_sccs</code> <code>u64</code> Underflow in <code>unix_add_edges()</code></span>
+      </h3>
+      <div class="facts">
+        <div><strong><span data-lang="ko">파일</span><span data-lang="en">File</span></strong><code>net/unix/af_unix.c</code>, <code>garbage.c</code></div>
+        <div><strong>Fixes</strong><code>4090fa373f0e</code></div>
+        <div><strong><span data-lang="ko">권한</span><span data-lang="en">Privilege</span></strong><span data-lang="ko">일반 사용자 (<code>CONFIG_USER_NS=n</code> 가능)</span><span data-lang="en">Unprivileged (<code>CONFIG_USER_NS=n</code>)</span></div>
+        <div>
+          <strong><span data-lang="ko">링크</span><span data-lang="en">Links</span></strong>
+          <a href="https://patchwork.kernel.org/project/netdevbpf/patch/20270102074234.14481-1-kwl3434@gmail.com/" target="_blank" rel="noopener">Patchwork #15140255</a> ·
+          <a href="https://lore.kernel.org/r/20270102074234.14481-1-kwl3434@gmail.com" target="_blank" rel="noopener">lore</a> ·
+          <a data-lang="ko" href="https://github.com/kwl3434/kernel-security-research/blob/main/writeups/ko/2027-01-af-unix-gc-enqueue-race.md" target="_blank" rel="noopener">GitHub 문서</a>
+          <a data-lang="en" href="https://github.com/kwl3434/kernel-security-research/blob/main/writeups/2027-01-af-unix-gc-enqueue-race.md" target="_blank" rel="noopener">GitHub Write-up</a>
+        </div>
+      </div>
+
+      <div data-lang="ko">
+        <h4>근본 원인</h4>
+        <p><code>unix_dgram_sendmsg()</code>와 <code>unix_stream_sendmsg()</code>는 <code>scm_stat_add()</code>로 <code>unix_gc_lock</code> 아래에서 GC 그래프 간선을 등록한 뒤 잠금을 먼저 해제하고 나서 <code>other-&gt;sk_receive_queue</code>에 <code>skb</code>를 삽입했습니다. 그 틈새에 전송된 소켓의 마지막 외부 fd가 닫히고 <code>unix_gc()</code>가 실행되면 <code>unix_collect_skb()</code>가 빈 수신 큐를 보고 죽은 SCC를 수거하지 못한 채 <code>cyclic_sccs</code>를 증가시키지 않고 넘어가 GC 불변식이 깨집니다.</p>
+        <h4>관측 증상 (격리 QEMU VM, 비권한 <code>uid=65534</code>)</h4>
+        <ul>
+          <li>단독 순환 케이스: <code>unix_graph_state</code>가 <code>UNIX_GRAPH_NOT_CYCLIC(0)</code>으로 바뀌는데도 <code>unvisited_empty=0</code>, <code>hitlist_purged=0</code>으로 남아 무관한 새 <code>SCM_RIGHTS</code> 전송이 올 때까지 죽은 SCC 미회수</li>
+          <li>살아 있는 순환 SCC 동반 후 종료 케이스: <code>unix_walk_scc_fast()</code>에서 <code>cyclic_sccs</code>가 2회 감소해 <code>18446744073709551615 (U64_MAX)</code>로 언더플로되고, 그래프가 비어도 <code>UNIX_GRAPH_CYCLIC(2)</code>에 고정</li>
+        </ul>
+        <h4>해결 및 검증</h4>
+        <p><code>scm_stat_add()</code>를 <code>unix_enqueue_skb()</code>로 교체해 <code>unix_add_edges()</code>의 <code>unix_gc_lock -&gt; sk_receive_queue.lock</code> 아래에서 <code>skb</code> 삽입과 <code>inq_len</code> 갱신을 원자적으로 처리했습니다. 패치 후 두 케이스 모두 정상 회수(<code>unvisited_empty=1</code>, <code>cyclic_sccs=0</code>)되었고, 비계측 깨끗한 패치 커널에서 <code>SOCK_DGRAM</code>·<code>SOCK_STREAM</code> 왕복 100/100 통과 및 KASAN·lockdep·kmemleak 경고 0건을 확인했습니다.</p>
+      </div>
+
+      <div data-lang="en">
+        <h4>Root Cause</h4>
+        <p><code>unix_dgram_sendmsg()</code> and <code>unix_stream_sendmsg()</code> added inflight GC graph edges under <code>unix_gc_lock</code> via <code>scm_stat_add()</code>, then released <code>unix_gc_lock</code> before enqueueing the <code>skb</code> onto <code>other-&gt;sk_receive_queue</code>. If the last external fd of the sent socket is closed and <code>unix_gc()</code> runs in that window, <code>unix_collect_skb()</code> sees an empty receive queue and skips incrementing <code>cyclic_sccs</code> while leaving the dead SCC in <code>unix_unvisited_vertices</code>.</p>
+        <h4>Observed Symptoms (Isolated QEMU VM, Unprivileged <code>uid=65534</code>)</h4>
+        <ul>
+          <li>Single-cycle case: <code>unix_graph_state</code> transitioned to <code>UNIX_GRAPH_NOT_CYCLIC (0)</code> while <code>unvisited_empty=0</code> and <code>hitlist_purged=0</code>, leaving the dead SCC uncollected until an unrelated <code>SCM_RIGHTS</code> send.</li>
+          <li>Concurrent live-cycle case: <code>unix_walk_scc_fast()</code> decremented <code>cyclic_sccs</code> twice to <code>18446744073709551615 (U64_MAX)</code>, pinning <code>UNIX_GRAPH_CYCLIC (2)</code> even after the graph emptied.</li>
+        </ul>
+        <h4>Fix &amp; Verification</h4>
+        <p>Replaced <code>scm_stat_add()</code> with <code>unix_enqueue_skb()</code> to atomically enqueue the <code>skb</code> (and update <code>inq_len</code> for streams) inside <code>unix_add_edges()</code> under the existing <code>unix_state_lock -&gt; unix_gc_lock -&gt; sk_receive_queue.lock</code> hierarchy. Patched kernels immediately collected both cases (<code>unvisited_empty=1</code>, <code>cyclic_sccs=0</code>), passed 100/100 <code>SOCK_DGRAM</code>/<code>SOCK_STREAM</code> round-trips, and produced zero KASAN, lockdep, or kmemleak reports.</p>
+      </div>
+    </article>
+
     <article class="entry" id="bpf-sockmap-cork">
       <h3>
-        <span data-lang="ko">1. <code>bpf, sockmap</code>: <code>tcp_bpf_push()</code>의 <code>psock-&gt;cork</code> Slab Use-After-Free</span>
-        <span data-lang="en">1. <code>bpf, sockmap</code>: Slab Use-After-Free in <code>tcp_bpf_push()</code> on <code>psock-&gt;cork</code></span>
+        <span data-lang="ko">2. <code>bpf, sockmap</code>: <code>tcp_bpf_push()</code>의 <code>psock-&gt;cork</code> Slab Use-After-Free</span>
+        <span data-lang="en">2. <code>bpf, sockmap</code>: Slab Use-After-Free in <code>tcp_bpf_push()</code> on <code>psock-&gt;cork</code></span>
       </h3>
       <div class="facts">
         <div><strong><span data-lang="ko">파일</span><span data-lang="en">File</span></strong><code>net/ipv4/tcp_bpf.c</code></div>
@@ -423,8 +477,8 @@
 
     <article class="entry" id="ipv6-anycast">
       <h3>
-        <span data-lang="ko">2. <code>ipv6: anycast</code>: <code>idev-&gt;lock</code> 경합으로 인한 고아 <code>RTN_ANYCAST</code> 경로 잔류</span>
-        <span data-lang="en">2. <code>ipv6: anycast</code>: Orphaned <code>RTN_ANYCAST</code> Route Race Under <code>idev-&gt;lock</code></span>
+        <span data-lang="ko">3. <code>ipv6: anycast</code>: <code>idev-&gt;lock</code> 경합으로 인한 고아 <code>RTN_ANYCAST</code> 경로 잔류</span>
+        <span data-lang="en">3. <code>ipv6: anycast</code>: Orphaned <code>RTN_ANYCAST</code> Route Race Under <code>idev-&gt;lock</code></span>
       </h3>
       <div class="facts">
         <div><strong><span data-lang="ko">파일</span><span data-lang="en">File</span></strong><code>net/ipv6/anycast.c</code></div>
@@ -456,8 +510,8 @@
 
     <article class="entry" id="l2tp-dead-session">
       <h3>
-        <span data-lang="ko">3. <code>l2tp</code>: 종료된 PPP 세션 연결 경합으로 인한 순환 참조 누수</span>
-        <span data-lang="en">3. <code>l2tp</code>: Circular Reference Leak Connecting Socket to a Dead PPP Session</span>
+        <span data-lang="ko">4. <code>l2tp</code>: 종료된 PPP 세션 연결 경합으로 인한 순환 참조 누수</span>
+        <span data-lang="en">4. <code>l2tp</code>: Circular Reference Leak Connecting Socket to a Dead PPP Session</span>
       </h3>
       <div class="facts">
         <div><strong><span data-lang="ko">파일</span><span data-lang="en">File</span></strong><code>net/l2tp/l2tp_ppp.c</code></div>

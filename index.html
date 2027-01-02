@@ -1,27 +1,354 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>3억분의 1 레이스 · 섯다디펜스</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiwon Lee — 커널 보안 연구 · 모바일 게임</title>
+<meta name="description" content="Kiwon Lee: Linux Kernel Security Research and Mobile Games.">
 <style>
-  body { margin: 0; background: #fff8ea; color: #241317; font: 16px/1.75 system-ui, sans-serif; word-break: keep-all; }
-  main { max-width: 680px; margin: 0 auto; padding: 40px 20px 64px; }
-  h1 { font-size: 24px; line-height: 1.35; margin: 0 0 8px; }
-  section + section { margin-top: 36px; padding-top: 28px; border-top: 2px solid #e6d9bd; }
-  a { color: #9c1b22; font-weight: 700; }
+  :root {
+    --bg: #f7f9fb;
+    --surface: #ffffff;
+    --ink: #141c24;
+    --muted: #52606d;
+    --rule: #d8e0e8;
+    --security: #1d4ed8;
+    --security-soft: #eef4ff;
+    --games: #9c1b22;
+    --games-soft: #fdf2f2;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.68 "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+    word-break: keep-all;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 36px 20px 80px;
+  }
+
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .brand {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+    text-decoration: none;
+  }
+
+  .lang-switch {
+    display: inline-flex;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .lang-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: 600 14px/1 inherit;
+    padding: 8px 14px;
+    cursor: pointer;
+  }
+
+  .lang-btn[aria-pressed="true"] {
+    background: var(--ink);
+    color: #ffffff;
+  }
+
+  .lang-btn:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--security);
+    outline-offset: 2px;
+  }
+
+  header.hero {
+    padding: 40px 0 32px;
+  }
+
+  header.hero h1 {
+    margin: 0 0 12px;
+    font-size: clamp(28px, 4.5vw, 38px);
+    line-height: 1.22;
+    letter-spacing: -0.025em;
+  }
+
+  .lead {
+    margin: 0;
+    max-width: 62ch;
+    color: var(--muted);
+    font-size: 16px;
+  }
+
+  .topics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 20px;
+    margin-top: 8px;
+  }
+
+  .topic {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-top: 3px solid var(--ink);
+    border-radius: 8px;
+    padding: 28px 24px 24px;
+  }
+
+  .topic.security { border-top-color: var(--security); }
+  .topic.games { border-top-color: var(--games); }
+
+  .topic-tag {
+    display: inline-block;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 14px;
+  }
+
+  .topic.security .topic-tag {
+    background: var(--security-soft);
+    color: var(--security);
+  }
+
+  .topic.games .topic-tag {
+    background: var(--games-soft);
+    color: var(--games);
+  }
+
+  .topic h2 {
+    margin: 0 0 10px;
+    font-size: 22px;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+  }
+
+  .topic p {
+    margin: 0 0 18px;
+    color: var(--muted);
+    font-size: 15px;
+  }
+
+  .topic-list {
+    margin: 0 0 22px;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--rule);
+    font-size: 14px;
+  }
+
+  .topic-list li {
+    padding: 9px 0;
+    border-bottom: 1px solid var(--rule);
+    color: var(--ink);
+  }
+
+  .topic-list code {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.88em;
+    background: #eef2f6;
+    padding: 2px 5px;
+    border-radius: 4px;
+    margin-right: 6px;
+  }
+
+  .topic-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .enter-btn {
+    display: inline-block;
+    padding: 10px 18px;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+    color: #ffffff;
+  }
+
+  .topic.security .enter-btn { background: var(--security); }
+  .topic.security .enter-btn:hover { background: #1e40af; }
+
+  .topic.games .enter-btn { background: var(--games); }
+  .topic.games .enter-btn:hover { background: #7f151b; }
+
+  .sub-link {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .sub-link:hover { color: var(--ink); text-decoration: underline; }
+
+  footer {
+    margin-top: 48px;
+    padding-top: 20px;
+    border-top: 1px solid var(--rule);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 14px;
+    color: var(--muted);
+  }
+
+  footer a {
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  footer a:hover { text-decoration: underline; }
+
+  [data-lang="en"] { display: none; }
+  html[lang="en"] [data-lang="ko"] { display: none; }
+  html[lang="en"] [data-lang="en"] { display: block; }
+  span[data-lang="en"], a[data-lang="en"] { display: none; }
+  html[lang="en"] span[data-lang="ko"],
+  html[lang="en"] a[data-lang="ko"] { display: none; }
+  html[lang="en"] span[data-lang="en"],
+  html[lang="en"] a[data-lang="en"] { display: inline; }
 </style>
 </head>
-<body><main>
-<section>
-<h1>3억분의 1 레이스 · 1 in 300M Race</h1>
-<p>3억이 달을 향해 한꺼번에 달리는 한 손가락 경주 게임입니다. A one-finger race to the moon where 300 million start at once.</p>
-<p><a href="1-in-300m-race/privacy.html">개인정보 처리방침 · Privacy Policy · プライバシーポリシー · 隱私權政策</a></p>
-</section>
-<section>
-<h1>섯다디펜스 · Seotda Defense</h1>
-<p>화투 두 장의 족보가 영웅이 되는 안드로이드 게임입니다. An Android tower defense game where flower-card hands become heroes.</p>
-<p><a href="seotda-defense/privacy.html">개인정보 처리방침 · Privacy Policy · プライバシーポリシー · 隱私權政策</a></p>
-</section>
-<p>문의 · Contact: <a href="mailto:kwl3434@gmail.com">kwl3434@gmail.com</a></p>
-</main></body>
+<body>
+<div class="wrap">
+  <nav class="topbar" aria-label="Navigation">
+    <a class="brand" href="./">kwl3434.github.io</a>
+    <div class="lang-switch" role="group" aria-label="Language">
+      <button type="button" class="lang-btn" id="btn-ko" aria-pressed="true">한국어</button>
+      <button type="button" class="lang-btn" id="btn-en" aria-pressed="false">English</button>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <h1>Kiwon Lee</h1>
+    <p class="lead" data-lang="ko">리눅스 커널 보안 연구와 모바일 게임 프로젝트를 주제별로 정리해 두는 공간입니다. 원하시는 주제를 선택해 자세히 살펴보세요.</p>
+    <p class="lead" data-lang="en">A directory for upstream Linux kernel security research and indie mobile game projects. Choose a topic below to explore.</p>
+  </header>
+
+  <main class="topics">
+    <section class="topic security" aria-labelledby="sec-title">
+      <div>
+        <span class="topic-tag">
+          <span data-lang="ko">보안 연구</span>
+          <span data-lang="en">Security Research</span>
+        </span>
+        <h2 id="sec-title">
+          <span data-lang="ko">리눅스 커널 보안 연구</span>
+          <span data-lang="en">Linux Kernel Security Research</span>
+        </h2>
+        <p data-lang="ko">공식 리눅스 커널 메일링 리스트(netdev, bpf)에 공개 제출된 취약점 분석과 패치 기여 기록입니다.</p>
+        <p data-lang="en">Publicly submitted Linux kernel vulnerability analyses and upstream patch contributions on netdev and bpf.</p>
+        <ul class="topic-list">
+          <li><code>bpf</code><span data-lang="ko">sockmap cork Slab UAF 패치</span><span data-lang="en">sockmap cork Slab UAF fix</span></li>
+          <li><code>net/ipv6</code><span data-lang="ko">anycast 경로 잠금 경합 패치</span><span data-lang="en">anycast route lock-window fix</span></li>
+          <li><code>net/l2tp</code><span data-lang="ko">종료된 PPP 세션 연결 경합 패치</span><span data-lang="en">dead PPP session connect race fix</span></li>
+        </ul>
+      </div>
+      <div class="topic-actions">
+        <a class="enter-btn" id="link-security" href="kernel-security/?lang=ko">
+          <span data-lang="ko">커널 보안 연구 보기</span>
+          <span data-lang="en">Open Security Research</span>
+        </a>
+        <a class="sub-link" href="https://github.com/kwl3434/kernel-security-research" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </section>
+
+    <section class="topic games" aria-labelledby="games-title">
+      <div>
+        <span class="topic-tag">
+          <span data-lang="ko">모바일 게임</span>
+          <span data-lang="en">Mobile Games</span>
+        </span>
+        <h2 id="games-title">
+          <span data-lang="ko">안드로이드 게임 &amp; 안내</span>
+          <span data-lang="en">Android Games &amp; Info</span>
+        </h2>
+        <p data-lang="ko">직접 제작한 안드로이드 모바일 게임 소개와 다국어 개인정보 처리방침을 모아 두었습니다.</p>
+        <p data-lang="en">Indie Android games and their multilingual privacy policies.</p>
+        <ul class="topic-list">
+          <li><span data-lang="ko">3억분의 1 레이스</span><span data-lang="en">1 in 300M Race</span></li>
+          <li><span data-lang="ko">섯다디펜스</span><span data-lang="en">Seotda Defense</span></li>
+          <li><span data-lang="ko">일단 찍죠: 쇼츠 PD 이야기</span><span data-lang="en">Film It Anyway: Video Story</span></li>
+        </ul>
+      </div>
+      <div class="topic-actions">
+        <a class="enter-btn" id="link-games" href="games/?lang=ko">
+          <span data-lang="ko">모바일 게임 보기</span>
+          <span data-lang="en">Open Mobile Games</span>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>&copy; 2026–2027 Kiwon Lee</span>
+    <span>
+      <span data-lang="ko">문의: </span><span data-lang="en">Contact: </span>
+      <a href="mailto:kwl3434@gmail.com">kwl3434@gmail.com</a>
+    </span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  var btnKo = document.getElementById('btn-ko');
+  var btnEn = document.getElementById('btn-en');
+  var linkSec = document.getElementById('link-security');
+  var linkGames = document.getElementById('link-games');
+  var titles = {
+    ko: 'Kiwon Lee — 커널 보안 연구 · 모바일 게임',
+    en: 'Kiwon Lee — Kernel Security Research & Mobile Games'
+  };
+
+  function applyLang(lang, updateUrl) {
+    var next = (lang === 'en') ? 'en' : 'ko';
+    document.documentElement.lang = next;
+    document.title = titles[next];
+    btnKo.setAttribute('aria-pressed', String(next === 'ko'));
+    btnEn.setAttribute('aria-pressed', String(next === 'en'));
+    linkSec.href = 'kernel-security/?lang=' + next;
+    linkGames.href = 'games/?lang=' + next;
+    if (updateUrl && window.history && window.history.replaceState) {
+      var url = new URL(window.location.href);
+      url.searchParams.set('lang', next);
+      window.history.replaceState(null, '', url.toString());
+    }
+  }
+
+  var params = new URLSearchParams(window.location.search);
+  var initial = params.get('lang');
+  applyLang(initial === 'en' ? 'en' : 'ko', false);
+
+  btnKo.addEventListener('click', function () { applyLang('ko', true); });
+  btnEn.addEventListener('click', function () { applyLang('en', true); });
+})();
+</script>
+</body>
 </html>
